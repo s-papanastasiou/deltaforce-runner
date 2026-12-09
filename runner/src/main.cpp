@@ -9,6 +9,8 @@
 // Environment: DF_GAME_DIR (as --game-dir), DF_TRACE=1 (log every call into
 // the Windows replacement), DF_COUNT=1 (count executed instructions); for
 // scripted runs (DF_INPUT, DF_SHOTS, DF_EXIT_AFTER) there is no launcher.
+#include <SDL3/SDL.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -32,9 +34,14 @@
 
 namespace {
 
+#ifndef DF_VERSION
+#define DF_VERSION "dev"
+#endif
+
 void usage() {
     std::fprintf(stderr, "usage: df-runner [--launcher] [options] [-- GAME ARGS]\n%s"
-                         "  --launcher           show the launcher (the default without options)\n",
+                         "  --launcher           show the launcher (the default without options)\n"
+                         "  --version            print the version\n",
                  df::settings_usage());
 }
 
@@ -45,10 +52,42 @@ bool scripted_run() {
     return false;
 }
 
+// The log file: ~/.local/share/df-runner/df-runner.log, rewritten each run.
+void open_log() {
+    if (char* pref = SDL_GetPrefPath("", "df-runner")) {
+        df::log_open(std::string(pref) + "df-runner.log");
+        SDL_free(pref);
+    }
+}
+
+// Errors go to a message box too, except in runs without a person at the
+// screen (scripts, offscreen).
+bool quiet_errors() {
+    const char* v = std::getenv("SDL_VIDEO_DRIVER");
+    return scripted_run() || (v && (std::string(v) == "offscreen" || std::string(v) == "dummy"));
+}
+
+// The game could not be started: log, show, leave.
+int fail(const std::string& text) {
+    df::set_error(text);
+    DF_LOG("%s", text.c_str());
+    df::report_errors(quiet_errors());
+    return 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     using namespace df;
+    for (int i = 1; i < argc && std::string(argv[i]) != "--"; ++i)
+        if (std::string(argv[i]) == "--version") {
+            std::printf("df-runner %s\n", DF_VERSION);
+            return 0;
+        }
+    // Wayland: the window belongs to the desktop entry of this name
+    // (runner/linux/install-desktop-entry.sh).
+    SDL_SetHint(SDL_HINT_APP_ID, "deltaforce-runner");
+    open_log();
     // The launcher: started without options or with --launcher. Only then
     // are its saved settings used; options given with --launcher override them.
     bool want_launcher = argc == 1 && !scripted_run();
@@ -76,6 +115,7 @@ int main(int argc, char** argv) {
             return a == "--help" || a == "-h" ? 0 : 2;
         }
     }
+    DF_LOG("df-runner %s", DF_VERSION);
     if (const char* t = std::getenv("DF_TRACE"); t && *t == '1') g_trace = true;
 
     if (want_launcher) {
@@ -92,15 +132,14 @@ int main(int argc, char** argv) {
     const std::string exe = game_exe_in(game_dir);
     if (exe.empty()) {
         if (game_dir.empty())
-            DF_LOG("Delta Force not found: start df-runner without options for the launcher (it can install the "
-                   "game from GOG's installer), or use --game-dir");
-        else
-            DF_LOG("Df.exe not found in %s (use --game-dir)", game_dir.c_str());
-        return 1;
+            return fail("Delta Force was not found. Start df-runner without options for the launcher (it can "
+                        "install the game from GOG's installer), or give the game's folder with --game-dir.");
+        return fail("Df.exe was not found in " + game_dir + " (choose the game's folder in the launcher, or "
+                    "with --game-dir).");
     }
-    if (!guest_memory_init()) return 1;
+    if (!guest_memory_init()) return fail("Cannot set up the game's memory.");
     PeImage img;
-    if (!pe_load(exe, img)) return 1;
+    if (!pe_load(exe, img)) return fail("Cannot load " + exe + ".");
     move_code_data(img);
     fix_game_bugs(img);
     {
@@ -109,10 +148,10 @@ int main(int argc, char** argv) {
             if (sec.name == "AUTO") code_lo = sec.addr, code_hi = sec.addr + sec.size;
         game::native_install(code_lo, code_hi, img.image_base + img.image_size);
     }
-    if (!win32::bind_imports(img)) return 1;
+    if (!win32::bind_imports(img)) return fail("This Df.exe needs Windows functions the runner does not have.");
     win32::process_init(game_dir, img.image_base, game_args);
     win32::files_init(game_dir);
-    if (!cpu_init()) return 1;
+    if (!cpu_init()) return fail("Cannot start the CPU emulator.");
 
     // Initial stack as Windows leaves it: a return address (here: straight
     // into ExitProcess) with the exit code argument slot above it.
@@ -133,6 +172,7 @@ int main(int argc, char** argv) {
         DF_LOG("%.3f s, %llu instructions (%.1f M/s)", secs, (unsigned long long)n, n / secs / 1e6);
     DF_LOG("game exited with code %d", code);
     profile_write();
+    report_errors(quiet_errors());
     // Leave without running static destructors: the emulated game's objects
     // (surfaces, sound buffers) refer to each other in no safe order.
     std::fflush(nullptr);

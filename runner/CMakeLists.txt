@@ -7,6 +7,8 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "The runner is a 64-bit program")
 endif()
 
+set(DF_VERSION "dev" CACHE STRING "Version string compiled into the runner")
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Release (the default): -O3 and link-time optimisation, ~3.5% fewer
@@ -31,20 +33,40 @@ message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL3 REQUIRED IMPORTED_TARGET sdl3)
-# Unicorn: the patched build from tools/setup_tooling.sh (much faster
-# memory writes) when it is there, else the system's.
+# Unicorn, patched (tools/patches; much faster memory writes):
+# DF_UNICORN_ROOT names an install of it (the release build's static one,
+# tools/release/linux-build.sh); otherwise tools/vendor/unicorn from
+# tools/setup_tooling.sh when it is there, else the system's (slow).
+set(DF_UNICORN_ROOT "" CACHE PATH "Unicorn install prefix (default: tools/vendor/unicorn or pkg-config)")
 set(DF_VENDOR_UNICORN "${CMAKE_CURRENT_SOURCE_DIR}/../tools/vendor/unicorn")
-if(EXISTS "${DF_VENDOR_UNICORN}/lib/pkgconfig/unicorn.pc")
-  set(ENV{PKG_CONFIG_PATH} "${DF_VENDOR_UNICORN}/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
-  set(CMAKE_BUILD_RPATH "${DF_VENDOR_UNICORN}/lib")
-  message(STATUS "Unicorn: patched build in tools/vendor/unicorn")
+if(DF_UNICORN_ROOT)
+  find_path(DF_UNICORN_INCLUDE unicorn/unicorn.h PATHS "${DF_UNICORN_ROOT}/include" NO_DEFAULT_PATH)
+  find_library(DF_UNICORN_LIB NAMES unicorn PATHS "${DF_UNICORN_ROOT}/lib" NO_DEFAULT_PATH)
+  if(NOT DF_UNICORN_INCLUDE OR NOT DF_UNICORN_LIB)
+    message(FATAL_ERROR "Unicorn not found in DF_UNICORN_ROOT=${DF_UNICORN_ROOT}")
+  endif()
+  add_library(df_unicorn INTERFACE)
+  target_include_directories(df_unicorn INTERFACE "${DF_UNICORN_INCLUDE}")
+  target_link_libraries(df_unicorn INTERFACE "${DF_UNICORN_LIB}")
+  set(DF_UNICORN_H "${DF_UNICORN_INCLUDE}/unicorn/unicorn.h")
+  message(STATUS "Unicorn: ${DF_UNICORN_LIB}")
 else()
-  message(WARNING "Unicorn: system library (slow writes); run tools/setup_tooling.sh for the patched build")
+  if(EXISTS "${DF_VENDOR_UNICORN}/lib/pkgconfig/unicorn.pc")
+    set(ENV{PKG_CONFIG_PATH} "${DF_VENDOR_UNICORN}/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
+    set(CMAKE_BUILD_RPATH "${DF_VENDOR_UNICORN}/lib")
+    message(STATUS "Unicorn: patched build in tools/vendor/unicorn")
+  else()
+    message(WARNING "Unicorn: system library (slow writes); run tools/setup_tooling.sh for the patched build")
+  endif()
+  pkg_check_modules(UNICORN REQUIRED IMPORTED_TARGET unicorn)
+  add_library(df_unicorn INTERFACE)
+  target_link_libraries(df_unicorn INTERFACE PkgConfig::UNICORN)
+  set(DF_UNICORN_H "${DF_VENDOR_UNICORN}/include/unicorn/unicorn.h")
 endif()
-pkg_check_modules(UNICORN REQUIRED IMPORTED_TARGET unicorn)
-# The patched build's uc_reg_write_batch_intr (no execution-loop restart
-# when the interrupt hook sets EIP).
-set(DF_UNICORN_H "${DF_VENDOR_UNICORN}/include/unicorn/unicorn.h")
+# The patch's additions: uc_reg_write_batch_intr (no execution-loop restart
+# when the interrupt hook sets EIP) and uc_x86_regs32_read/_write_intr (the
+# ten registers without the per-register lookup, every crossing into
+# native code).
 if(EXISTS "${DF_UNICORN_H}")
   file(READ "${DF_UNICORN_H}" _df_uc_h)
   string(FIND "${_df_uc_h}" "uc_reg_write_batch_intr" _df_uc_intr)
@@ -52,8 +74,6 @@ if(EXISTS "${DF_UNICORN_H}")
     set(DF_UNICORN_INTR_WRITE ON)
     message(STATUS "Unicorn: uc_reg_write_batch_intr available")
   endif()
-  # uc_x86_regs32_read/_write_intr: the ten registers without the
-  # per-register lookup (every crossing into native code).
   string(FIND "${_df_uc_h}" "uc_x86_regs32_read" _df_uc_regs32)
   if(NOT _df_uc_regs32 EQUAL -1)
     set(DF_UNICORN_REGS32 ON)
@@ -140,7 +160,19 @@ add_executable(df-runner
   src/launcher_text.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/launcher_fonts.S
 )
-target_link_libraries(df-runner PRIVATE df_win32 PkgConfig::UNICORN PkgConfig::SDL3)
+target_link_libraries(df-runner PRIVATE df_win32 df_unicorn PkgConfig::SDL3)
+target_compile_definitions(df-runner PRIVATE DF_VERSION="${DF_VERSION}")
+
+# DF_PORTABLE (release builds, tools/release/linux-build.sh): the C++
+# runtime linked in, a static Unicorn (DF_UNICORN_ROOT), and SDL3 looked up
+# next to the program in lib/ ($ORIGIN), so it runs without system packages.
+option(DF_PORTABLE "Self-contained build for a release package" OFF)
+if(DF_PORTABLE)
+  find_package(Threads REQUIRED)
+  target_link_libraries(df-runner PRIVATE Threads::Threads ${CMAKE_DL_LIBS} rt m)
+  target_link_options(df-runner PRIVATE -static-libgcc -static-libstdc++)
+  set_target_properties(df-runner PROPERTIES BUILD_RPATH "\$ORIGIN/lib" INSTALL_RPATH "\$ORIGIN/lib")
+endif()
 if(DF_UNICORN_REGS32)
   target_compile_definitions(df-runner PRIVATE DF_UNICORN_REGS32=1)
 endif()

@@ -32,13 +32,22 @@ owned install. Anything derived from the game (`extracted/`,
 `ghidra-project/`) is git-ignored; the two screenshots above are the only
 exception.
 
-## Getting started
+## Download
+
+Linux packages (64-bit, Ubuntu 22.04+, Debian 12+, Fedora, SteamOS, ...)
+are on the [Releases](https://github.com/s-papanastasiou/deltaforce-runner/releases)
+page: unpack, run `./df-runner`, and the launcher finds the game or
+installs it from GOG's installer. `./install-desktop-entry.sh` adds a menu
+entry. The package's `README.txt` lists keys and options.
+
+## Building from source
 
 ```sh
 tools/setup_tooling.sh     # JDK, Ghidra (+ Watcom compiler spec, GhidraMCP), Open Watcom -> tools/vendor/
 tools/ghidra/import.sh     # Ghidra project from the installed Df.exe -> ghidra-project/
 tools/ghidra.sh            # Ghidra GUI (with GhidraMCP for Claude Code)
 tools/run.sh               # build the runner (build/), open the launcher, start the game
+tools/build_release.sh     # the Linux release package (Ubuntu 22.04 container) -> dist/
 tools/bench.sh cpu|fps|prof|verify   # speed and correctness runs (scripted walk, offscreen)
 ```
 

@@ -235,6 +235,24 @@ frame through the CRT filter. GOG's installer has no df.cfg; the game runs
 on its defaults without one.
 The game's settings live in `~/.local/share/df-runner/drive-c/DF/df.cfg`; back it up
 before a test changes it (the game rewrites it).
+- **Release packages** (2026-12-09, Linux only, as Fantasy General's):
+  `tools/build_release.sh [VERSION]` builds
+  `dist/deltaforce-runner-VERSION-linux-x86_64.tar.gz` in an Ubuntu 22.04
+  container (`tools/release/linux-build.sh`: SDL3 3.4.20 built and bundled
+  in `lib/`, Unicorn 2.1.4 with the speed patch linked in statically, C++
+  runtime static, `DF_PORTABLE`; glibc 2.35+). The GitHub workflow
+  (`.github/workflows/release.yml`) builds it for pull requests (artifact)
+  and publishes a Release for a pushed `v*` tag. Runner: `--version`
+  (`DF_VERSION`, also in the launcher's title), log file
+  `~/.local/share/df-runner/df-runner.log`, errors (game not found, a
+  fatal stop) in a message box, Wayland app id `deltaforce-runner` matching
+  the desktop entry (`runner/linux/`: icon, `install-desktop-entry.sh`,
+  `README-linux.txt`). Checked: the package runs the bench walk into the
+  mission in bare Ubuntu 22.04 and Debian 12 containers (offscreen; frames
+  as on the host but for the scripted runs' usual drift); at the 62.5 cap
+  with the same CPU time as the dev build, but 272.6 G instructions against
+  257.5 G (GCC 12 in Ubuntu 22.04 vs Fedora's). Not yet: a real
+  window/sound session from the package.
 
 ## Speed
 
