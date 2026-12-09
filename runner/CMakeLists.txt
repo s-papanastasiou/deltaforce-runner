@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+cmake_minimum_required(VERSION 3.25)
+project(df_runner LANGUAGES C CXX ASM)
+
+# The game runs in the Unicorn x86 emulator (GPL-2.0): a 64-bit build.
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "The runner is a 64-bit program")
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Release (the default): -O3 and link-time optimisation, ~3.5% fewer
+# instructions. RelWithDebInfo: the plain -O2 build, for stepping through
+# or comparing (cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo). Both
+# keep debug symbols, so perf can annotate either.
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+set(CMAKE_C_FLAGS_RELEASE "-O3 -g -DNDEBUG")
+set(CMAKE_CXX_FLAGS_RELEASE "-O3 -g -DNDEBUG")
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+  include(CheckIPOSupported)
+  check_ipo_supported(RESULT _df_lto OUTPUT _df_lto_why)
+  if(_df_lto)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+  else()
+    message(STATUS "No link-time optimisation: ${_df_lto_why}")
+  endif()
+endif()
+message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SDL3 REQUIRED IMPORTED_TARGET sdl3)
+# Unicorn: the patched build from tools/setup_tooling.sh (much faster
+# memory writes) when it is there, else the system's.
+set(DF_VENDOR_UNICORN "${CMAKE_CURRENT_SOURCE_DIR}/../tools/vendor/unicorn")
+if(EXISTS "${DF_VENDOR_UNICORN}/lib/pkgconfig/unicorn.pc")
+  set(ENV{PKG_CONFIG_PATH} "${DF_VENDOR_UNICORN}/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
+  set(CMAKE_BUILD_RPATH "${DF_VENDOR_UNICORN}/lib")
+  message(STATUS "Unicorn: patched build in tools/vendor/unicorn")
+else()
+  message(WARNING "Unicorn: system library (slow writes); run tools/setup_tooling.sh for the patched build")
+endif()
+pkg_check_modules(UNICORN REQUIRED IMPORTED_TARGET unicorn)
+# The patched build's uc_reg_write_batch_intr (no execution-loop restart
+# when the interrupt hook sets EIP).
+set(DF_UNICORN_H "${DF_VENDOR_UNICORN}/include/unicorn/unicorn.h")
+if(EXISTS "${DF_UNICORN_H}")
+  file(READ "${DF_UNICORN_H}" _df_uc_h)
+  string(FIND "${_df_uc_h}" "uc_reg_write_batch_intr" _df_uc_intr)
+  if(NOT _df_uc_intr EQUAL -1)
+    set(DF_UNICORN_INTR_WRITE ON)
+    message(STATUS "Unicorn: uc_reg_write_batch_intr available")
+  endif()
+  # uc_x86_regs32_read/_write_intr: the ten registers without the
+  # per-register lookup (every crossing into native code).
+  string(FIND "${_df_uc_h}" "uc_x86_regs32_read" _df_uc_regs32)
+  if(NOT _df_uc_regs32 EQUAL -1)
+    set(DF_UNICORN_REGS32 ON)
+    message(STATUS "Unicorn: uc_x86_regs32_read available")
+  endif()
+endif()
+
+# The Windows replacement: plain C++ handlers on guest memory, no emulator.
+# An OBJECT library, so every handler's registration is linked in (a static
+# library would drop translation units nothing refers to by name).
+add_library(df_win32 OBJECT
+  src/guest_memory.cpp
+  src/guest_heap.cpp
+  src/log.cpp
+  src/win32/api.cpp
+  src/win32/process.cpp
+  src/win32/kernel32.cpp
+  src/win32/kernel32_file.cpp
+  src/win32/handles.cpp
+  src/win32/files.cpp
+  src/win32/user32.cpp
+  src/win32/window.cpp
+  src/win32/input_map.cpp
+  src/win32/gdi32.cpp
+  src/win32/winmm.cpp
+  src/win32/async.cpp
+  src/win32/com.cpp
+  src/win32/ddraw.cpp
+  src/win32/wsock32.cpp
+  src/win32/dsound.cpp
+  src/audio.cpp
+  src/png.cpp
+  src/perf.cpp
+  src/profile.cpp
+  src/settings.cpp
+  src/video.cpp
+  src/crt.cpp
+  ${CMAKE_CURRENT_BINARY_DIR}/crt_shaders.S
+)
+target_include_directories(df_win32 PUBLIC src)
+target_link_libraries(df_win32 PUBLIC PkgConfig::SDL3)
+
+# The CRT filter's shaders (shaders/, MIT; DOSBox Staging's VGA monitor
+# shaders as ported for the Fantasy General runner): compiled to SPIR-V with
+# glslang (Fedora: glslang; Ubuntu: glslang-tools) and embedded with .incbin.
+find_program(DF_GLSLANG NAMES glslangValidator glslang REQUIRED)
+set(DF_SPV_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+set(DF_SPV_FILES)
+foreach(shader vga-1080p crt-hyllian)
+  set(src "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}.frag")
+  set(spv "${DF_SPV_DIR}/${shader}.spv")
+  add_custom_command(OUTPUT "${spv}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${DF_SPV_DIR}"
+    COMMAND ${DF_GLSLANG} -V "${src}" -o "${spv}"
+    DEPENDS "${src}" VERBATIM)
+  list(APPEND DF_SPV_FILES "${spv}")
+endforeach()
+add_custom_target(df_shaders DEPENDS ${DF_SPV_FILES})
+add_dependencies(df_win32 df_shaders)
+configure_file(src/crt_shaders.S.in crt_shaders.S @ONLY)
+set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/crt_shaders.S PROPERTIES OBJECT_DEPENDS "${DF_SPV_FILES}")
+
+add_executable(df-runner
+  src/main.cpp
+  src/pe_image.cpp
+  src/game_patches.cpp
+  src/game/native.cpp
+  src/game/terrain.cpp
+  src/game/sky.cpp
+  src/game/spans.cpp
+  src/game/tiles.cpp
+  src/game/geometry.cpp
+  src/game/hud.cpp
+  src/game/poly.cpp
+  src/game/display.cpp
+  src/game/objects.cpp
+  src/game/text.cpp
+  src/game/scanline.cpp
+  src/game/plane.cpp
+  src/game/frames.cpp
+  src/cpu_unicorn.cpp
+  src/game_locate.cpp
+  src/launcher.cpp
+  src/launcher_text.cpp
+  ${CMAKE_CURRENT_BINARY_DIR}/launcher_fonts.S
+)
+target_link_libraries(df-runner PRIVATE df_win32 PkgConfig::UNICORN PkgConfig::SDL3)
+if(DF_UNICORN_REGS32)
+  target_compile_definitions(df-runner PRIVATE DF_UNICORN_REGS32=1)
+endif()
+if(DF_UNICORN_INTR_WRITE)
+  target_compile_definitions(df-runner PRIVATE DF_UNICORN_INTR_WRITE=1)
+endif()
+
+# The launcher's font (third_party/fonts/README.md), embedded with .incbin,
+# drawn with stb_truetype (third_party/stb/README.md).
+set(DF_FONTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts")
+configure_file(src/launcher_fonts.S.in launcher_fonts.S @ONLY)
+set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/launcher_fonts.S PROPERTIES OBJECT_DEPENDS
+  "${DF_FONTS}/Inter-Regular.ttf;${DF_FONTS}/Inter-SemiBold.ttf")
+add_library(stb_truetype STATIC third_party/stb/stb_truetype.c)
+target_compile_options(stb_truetype PRIVATE -w)
+target_include_directories(df-runner PRIVATE third_party/stb)
+target_link_libraries(df-runner PRIVATE stb_truetype)
+
+foreach(t df_win32 df-runner)
+  target_compile_options(${t} PRIVATE -Wall -Wextra -Wno-unused-parameter)
+endforeach()
+
+# Decompiled game code: signed arithmetic wraps as on x86 (overflow is
+# undefined in C++ otherwise, and the optimizer may assume it away).
+file(GLOB DF_GAME_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/game/*.cpp)
+set_source_files_properties(${DF_GAME_SOURCES} PROPERTIES COMPILE_OPTIONS "-fwrapv")
