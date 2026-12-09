@@ -23,6 +23,10 @@
 #include "log.h"
 #include "png.h"
 
+#ifndef DF_VERSION
+#define DF_VERSION "dev"
+#endif
+
 namespace df {
 
 namespace {
@@ -131,7 +135,6 @@ private:
 };
 
 bool Launcher::open_window() {
-    SDL_SetHint(SDL_HINT_APP_ID, "delta-force-runner");
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         DF_LOG("launcher: SDL video: %s", SDL_GetError());
         return false;
@@ -572,7 +575,7 @@ void Launcher::frame() {
     framed(plaque, 2, 1, kFrameLit, kPlaque);
     fill({plaque.x + 1, plaque.y + 1, 4, plaque.h - 2}, kHudDim);
     text(f_.title, "DELTA FORCE", plaque.x + 18, plaque.y + 10, kHud);
-    std::string sub = "NovaLogic, 1998 • Linux runner";
+    std::string sub = std::string("NovaLogic, 1998 • runner ") + DF_VERSION;
     text(f_.r12, sub, plaque.x + plaque.w - 16 - f_.r12.width(sub), plaque.y + 12 + th - f_.r12.line_height() - 4,
          kPlaqueText);
     float sy = plaque.y + 12 + th + 2;

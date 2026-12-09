@@ -407,6 +407,7 @@ void cpu_fatal(const Regs& r, const char* fmt, ...) {
     std::vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
     DF_LOG("FATAL: %s", buf);
+    set_error(std::string("The game stopped because the runner met something it cannot do yet:\n\n") + buf);
     DF_LOG("  eax %08x ebx %08x ecx %08x edx %08x esi %08x edi %08x", r.eax, r.ebx, r.ecx, r.edx, r.esi, r.edi);
     DF_LOG("  ebp %08x esp %08x eip %08x eflags %08x", r.ebp, r.esp, r.eip, r.eflags);
     if (guest_valid(r.esp, 32)) {
