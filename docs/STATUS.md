@@ -143,9 +143,12 @@ Last updated 2026-12-06 (end of session).
   While the GUI is open the headless scripts fail ("Unable to lock
   project"); `objdump -d -M intel Df.exe` works on the original file.
 - Licence GPL-2.0-or-later, as Fantasy General. Public on GitHub as
-  `s-papanastasiou/deltaforce-runner` (2026-12-09), without this repo's
-  history: its first commit is this tree minus the manual PDFs in `docs/`
-  (NovaLogic's), which stay local only.
+  `s-papanastasiou/deltaforce-runner` (2026-12-09). It started from one
+  commit of the code; the earlier local history (75 commits) was deleted
+  on the user's request and the working copy is now a clone. The game's
+  manual and addendum (NovaLogic's PDFs, mentioned in docs/NOTES.md) are
+  not in the repository. Changes go on a branch with a pull request, never
+  straight to main (user's rule); PRs are squash-merged.
 
 ## Runner layout (`runner/src`)
 
@@ -251,8 +254,9 @@ before a test changes it (the game rewrites it).
   mission in bare Ubuntu 22.04 and Debian 12 containers (offscreen; frames
   as on the host but for the scripted runs' usual drift); at the 62.5 cap
   with the same CPU time as the dev build, but 272.6 G instructions against
-  257.5 G (GCC 12 in Ubuntu 22.04 vs Fedora's). Not yet: a real
-  window/sound session from the package.
+  257.5 G (GCC 12 in Ubuntu 22.04 vs Fedora's). The user tried the
+  package by hand ("works and looks good"). Released: **v0.8.0**
+  (2026-12-09, PR #1, the version the user chose).
 
 ## Speed
 
