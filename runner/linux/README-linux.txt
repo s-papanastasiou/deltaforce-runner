@@ -13,9 +13,8 @@ Getting the game
 Either install Delta Force from your GOG.com library with Heroic, Lutris
 or Wine (the runner finds it in their usual folders), or let the runner
 install it: download GOG's Windows installer (setup_delta_force_*.exe)
-and choose it in the launcher. Installing needs innoextract (Fedora:
-sudo dnf install innoextract; Debian/Ubuntu: sudo apt install
-innoextract); the game goes to ~/.local/share/df-runner/game.
+and choose it in the launcher; the game goes to
+~/.local/share/df-runner/game. Nothing else is needed for that.
 
 Starting
 --------
@@ -75,5 +74,5 @@ Licence
 -------
 The runner: GPL-2.0-or-later (LICENSE.txt). Included: Unicorn (GPL-2.0,
 with the runner's speed patch), SDL3 (zlib), the Inter font (SIL Open Font
-License 1.1) and DOSBox Staging's CRT shaders (MIT); see the LICENSE-* and
-OFL-* files. Source: https://github.com/s-papanastasiou/deltaforce-runner
+License 1.1), DOSBox Staging's CRT shaders (MIT) and the LZMA SDK's
+decoder (public domain); see the LICENSE-* and OFL-* files. Source: https://github.com/s-papanastasiou/deltaforce-runner

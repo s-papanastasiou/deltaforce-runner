@@ -52,8 +52,9 @@ tools/bench.sh cpu|fps|prof|verify   # speed and correctness runs (scripted walk
 ```
 
 Building needs (Fedora): `gcc-c++ cmake ninja-build SDL3-devel unicorn-devel glslang`
-(Debian/Ubuntu: `glslang-tools`). Installing the game from GOG's Windows
-installer in the launcher needs `innoextract`.
+(Debian/Ubuntu: `glslang-tools`). The launcher installs the game from
+GOG's Windows installer itself (`src/inno.cpp`; LZMA from
+`runner/third_party/lzma/`, public domain): no innoextract.
 `tools/setup_tooling.sh` also builds a patched Unicorn (about 3x faster in a
 mission), which the runner uses when present.
 The runner builds optimised by default (`-O3`, link-time optimisation:
@@ -96,5 +97,6 @@ mission walk in both):
   loop never rests: it sleeps for zero time), the runner 13% of one.
 
 Third-party files: `runner/shaders/` (MIT, DOSBox Staging), `runner/third_party/`
-(Inter font, OFL; stb_truetype, public domain/MIT), each with its notes. See `docs/STATUS.md` for where things stand and `docs/NOTES.md`
+(Inter font, OFL; stb_truetype, public domain/MIT; LZMA SDK decoder, public
+domain), each with its notes. See `docs/STATUS.md` for where things stand and `docs/NOTES.md`
 for what is known about the executable.

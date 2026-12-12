@@ -20,7 +20,8 @@ Last updated 2026-12-06 (end of session).
   start). The user confirmed it smooth (base, palms, scope; 2026-12-07).
 - **Launcher** (2026-12-06, from the Fantasy General runner): shown
   without options or with `--launcher`; finds the game or installs it from
-  GOG's installer (innoextract, `app/` only, ~3 s, into
+  GOG's installer (built-in unpacker since 2026-12-12, `src/inno.cpp`
+  from the DF2 runner, no innoextract; `app/` only, ~4 s, into
   `~/.local/share/df-runner/game`); runner settings in
   `~/.local/share/df-runner/settings.ini`, each a command-line option
   (`settings.*`). **CRT filter** (`crt.*`, `shaders/`): DOSBox Staging's

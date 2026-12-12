@@ -157,6 +157,7 @@ add_executable(df-runner
   src/cpu_unicorn.cpp
   src/game_locate.cpp
   src/launcher.cpp
+  src/inno.cpp
   src/launcher_text.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/launcher_fonts.S
 )
@@ -190,6 +191,12 @@ add_library(stb_truetype STATIC third_party/stb/stb_truetype.c)
 target_compile_options(stb_truetype PRIVATE -w)
 target_include_directories(df-runner PRIVATE third_party/stb)
 target_link_libraries(df-runner PRIVATE stb_truetype)
+
+# LZMA decoding for unpacking GOG's installer (third_party/lzma/README.md).
+add_library(lzma_dec STATIC third_party/lzma/LzmaDec.c third_party/lzma/Lzma2Dec.c)
+target_compile_options(lzma_dec PRIVATE -w)
+target_include_directories(df-runner PRIVATE third_party/lzma)
+target_link_libraries(df-runner PRIVATE lzma_dec)
 
 foreach(t df_win32 df-runner)
   target_compile_options(${t} PRIVATE -Wall -Wextra -Wno-unused-parameter)

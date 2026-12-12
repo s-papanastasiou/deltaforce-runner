@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -24,6 +25,7 @@
 #include "game/native.h"
 #include "game_locate.h"
 #include "game_patches.h"
+#include "inno.h"
 #include "launcher.h"
 #include "settings.h"
 #include "pe_image.h"
@@ -88,6 +90,12 @@ int main(int argc, char** argv) {
     // (runner/linux/install-desktop-entry.sh).
     SDL_SetHint(SDL_HINT_APP_ID, "deltaforce-runner");
     open_log();
+    // --unpack-installer SETUP.exe DIR: the launcher's install, without it.
+    if (argc == 4 && std::string(argv[1]) == "--unpack-installer") {
+        const std::string err = inno_unpack_app(argv[2], argv[3], nullptr);
+        if (!err.empty()) std::fprintf(stderr, "df-runner: %s\n", err.c_str());
+        return err.empty() ? 0 : 1;
+    }
     // The launcher: started without options or with --launcher. Only then
     // are its saved settings used; options given with --launcher override them.
     bool want_launcher = argc == 1 && !scripted_run();
