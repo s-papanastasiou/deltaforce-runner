@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -16,9 +17,11 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "game_locate.h"
+#include "inno.h"
 #include "launcher_text.h"
 #include "log.h"
 #include "png.h"
@@ -101,7 +104,7 @@ private:
     void tab_controls(float y);
     void open_dialog(Pick what);
     void poll_dialog();
-    // Installing from GOG's installer: innoextract runs as a child process.
+    // Installing from GOG's installer: unpacked on a thread (inno.h).
     void start_install(const std::string& installer);
     void poll_install();
     void cancel_install();
@@ -129,7 +132,13 @@ private:
     Pick dialog_for_ = Pick::Folder;
 
     std::string installer_;           // found in ~/Downloads ("" if none)
-    SDL_Process* install_ = nullptr;  // running innoextract
+    struct Install {
+        std::thread thread;
+        InnoProgress progress;
+        std::atomic<bool> finished{false};
+        std::string error;  // set before finished
+    };
+    std::unique_ptr<Install> install_;  // unpacking
     std::string install_tmp_, install_from_, install_error_;
     uint64_t install_t0_ = 0;
 };
@@ -351,41 +360,37 @@ void Launcher::poll_dialog() {
     game_error_.clear();
 }
 
-// innoextract unpacks the installer's app/ folder (the game files) into a
-// folder next to the destination, which then takes its place.
+// The installer's {app} files (the game) are unpacked into a folder next to
+// the destination, which then takes its place.
 void Launcher::start_install(const std::string& installer) {
     install_error_.clear();
     const std::string data = runner_data_dir();
     install_tmp_ = data + "/install.tmp";
     std::error_code ec;
     std::filesystem::remove_all(install_tmp_, ec);
-    std::filesystem::create_directories(install_tmp_, ec);
-    const char* args[] = {"innoextract", "--silent", "--include", "app", "--output-dir", install_tmp_.c_str(),
-                          installer.c_str(), nullptr};
-    install_ = SDL_CreateProcess(args, false);
-    if (!install_) {
-        install_error_ = "Cannot run innoextract (Fedora: sudo dnf install innoextract; Debian/Ubuntu: "
-                         "sudo apt install innoextract).";
-        DF_LOG("launcher: innoextract: %s", SDL_GetError());
-        return;
-    }
     install_from_ = installer;
     install_t0_ = SDL_GetTicks();
+    install_ = std::make_unique<Install>();
+    Install* in = install_.get();
+    const std::string out = install_tmp_ + "/app";
+    in->thread = std::thread([in, installer, out] {
+        in->error = inno_unpack_app(installer, out, &in->progress);
+        in->finished = true;
+    });
     DF_LOG("launcher: installing from %s", installer.c_str());
 }
 
 void Launcher::poll_install() {
-    if (!install_) return;
-    int code = -1;
-    if (!SDL_WaitProcess(install_, false, &code)) return;
-    SDL_DestroyProcess(install_);
-    install_ = nullptr;
+    if (!install_ || !install_->finished) return;
+    install_->thread.join();
+    const std::string err = install_->error;
+    install_.reset();
     const std::string app = install_tmp_ + "/app", dest = installed_game_dir();
     std::error_code ec;
-    if (code != 0 || !is_game_dir(app)) {
-        install_error_ = code != 0 ? "innoextract failed (exit code " + std::to_string(code) +
-                                         "): is this GOG's Delta Force installer?"
-                                   : "No Df.exe and Df.pff in " + base_name(install_from_) + ".";
+    if (!err.empty() || !is_game_dir(app)) {
+        install_error_ = !err.empty() ? "Cannot install from " + base_name(install_from_) + ": " + err +
+                                            ". Is this GOG's Delta Force installer?"
+                                      : "No Df.exe and Df.pff in " + base_name(install_from_) + ".";
         std::filesystem::remove_all(install_tmp_, ec);
         DF_LOG("launcher: install failed: %s", install_error_.c_str());
         return;
@@ -405,10 +410,9 @@ void Launcher::poll_install() {
 
 void Launcher::cancel_install() {
     if (!install_) return;
-    SDL_KillProcess(install_, true);
-    SDL_WaitProcess(install_, true, nullptr);
-    SDL_DestroyProcess(install_);
-    install_ = nullptr;
+    install_->progress.cancel = true;
+    install_->thread.join();
+    install_.reset();
     std::error_code ec;
     std::filesystem::remove_all(install_tmp_, ec);
     DF_LOG("launcher: install cancelled");
@@ -457,10 +461,11 @@ void Launcher::tab_game(float y) {
     // Installing from GOG's installer.
     y = label_row(y + 18, "Install from GOG's installer");
     if (install_) {
-        const int secs = int((SDL_GetTicks() - install_t0_) / 1000);
+        const uint64_t total = install_->progress.total, done = install_->progress.done;
+        const int pct = total ? int(done * 100 / total) : 0;
         const int dots = int(SDL_GetTicks() / 400 % 4);
         text(f_.sb13, "Installing from " + base_name(install_from_) + std::string(dots, '.'), kPad, y + 2, kHud);
-        y = hint(y + 22, "Unpacking about 300 MB with innoextract (" + std::to_string(secs) + " s)…");
+        y = hint(y + 22, "Unpacking about 300 MB: " + std::to_string(pct) + "%");
         std::string c = "Cancel";
         SDL_FRect r{kPad - 4, y + 2, f_.r12.width(c) + 8, 22};
         bool o = !dialog_ && inside(r, mx_, my_);

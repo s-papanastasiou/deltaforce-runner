@@ -124,6 +124,7 @@ cp "$ROOT/runner/linux/README-linux.txt" "$PKG/README.txt"
 cp "$ROOT/LICENSE" "$PKG/LICENSE.txt"
 cp "$ROOT/runner/third_party/fonts/OFL-Inter.txt" "$PKG/"
 cp "$ROOT/runner/shaders/LICENSE-shaders.txt" "$PKG/"
+cp "$ROOT/runner/third_party/lzma/README.md" "$PKG/LICENSE-LZMA-SDK.txt"  # public domain
 cp "$WORK/sdl3-src/LICENSE.txt" "$PKG/LICENSE-SDL3.txt"
 cp "$WORK/unicorn-src/COPYING" "$PKG/LICENSE-Unicorn.txt"
 cp "$UNICORN_PATCH" "$PKG/"   # GPL-2.0: the changes to Unicorn travel with it
